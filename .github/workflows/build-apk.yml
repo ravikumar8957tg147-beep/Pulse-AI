@@ -1,0 +1,99 @@
+name: Build PULSE AI APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install ImageMagick
+        run: sudo apt-get update && sudo apt-get install -y imagemagick
+
+      - name: Prepare web folder
+        run: |
+          mkdir -p www
+          cp index.html bridge.js pulse-logo.png www/
+          python3 - <<'PY'
+          p = "www/index.html"
+          s = open(p, encoding="utf-8").read()
+          s = s.replace("</body>", '  <script src="bridge.js"></script>\n</body>', 1)
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+      - name: Create Capacitor Android project
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/android@6 @capacitor-community/speech-recognition@6 @capacitor-community/text-to-speech@6
+          npm install -D @capacitor/cli@6
+          npx cap init "PULSE AI" com.pulse.ai --web-dir=www
+          npx cap add android
+          npx cap sync android
+
+      - name: Permissions, MainActivity and icons
+        run: |
+          python3 - <<'PY'
+          m = "android/app/src/main/AndroidManifest.xml"
+          s = open(m, encoding="utf-8").read()
+          perms = '<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    '
+          if "RECORD_AUDIO" not in s:
+              s = s.replace("<application", perms + "<application", 1)
+          open(m, "w", encoding="utf-8").write(s)
+          PY
+          mkdir -p android/app/src/main/java/com/pulse/ai
+          cat > android/app/src/main/java/com/pulse/ai/MainActivity.java <<'JAVA'
+          package com.pulse.ai;
+
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.os.Bundle;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, 1001);
+                  }
+              }
+          }
+          JAVA
+          RES=android/app/src/main/res
+          rm -rf $RES/mipmap-anydpi-v26
+          for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            dir=${pair%%:*}
+            size=${pair##*:}
+            convert pulse-logo.png -resize ${size}x${size} $RES/mipmap-$dir/ic_launcher.png
+            cp $RES/mipmap-$dir/ic_launcher.png $RES/mipmap-$dir/ic_launcher_round.png
+          done
+
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PULSE-AI-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
