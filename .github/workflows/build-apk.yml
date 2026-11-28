@@ -40,7 +40,7 @@ jobs:
       - name: Create Capacitor Android project
         run: |
           npm init -y
-          npm install @capacitor/core@7 @capacitor/android@7 @capacitor-community/speech-recognition@7 @capacitor-community/text-to-speech@7
+          npm install @capacitor/core@7 @capacitor/android@7 @capacitor-community/speech-recognition@7
           npm install -D @capacitor/cli@7
           npx cap init "PULSE AI" com.pulse.ai --web-dir=www
           npx cap add android
